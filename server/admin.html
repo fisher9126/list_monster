@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BangBang Admin</title>
+<style>
+:root{--ink:#1b1f3b;--bg:#f3f1ea;--card:#fff;--ac:#ff8a1f;--bl:#1c87ff;--rd:#e5484d;--gr:#1fb35f;--mut:#6b7080}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:14px;padding:12px 18px;background:var(--ink);color:#fff;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;flex:1}
+header button{background:#ffffff22;color:#fff;border:0;border-radius:8px;padding:6px 12px;cursor:pointer}
+nav{display:flex;gap:6px;padding:10px 18px 0;flex-wrap:wrap}
+nav button{border:0;background:#e3dfd2;border-radius:10px 10px 0 0;padding:8px 16px;cursor:pointer;font-weight:600;color:var(--ink)}
+nav button.on{background:var(--card)}
+main{background:var(--card);margin:0 18px 18px;padding:18px;border-radius:0 12px 12px 12px;min-height:60vh;box-shadow:0 2px 8px #0001}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:#faf8f1;border:1px solid #e3dfd2;border-radius:12px;padding:14px}
+.stat b{display:block;font-size:26px}.stat span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid #eee;text-align:left;white-space:nowrap}
+th{color:var(--mut);font-weight:600;font-size:12px;position:sticky;top:50px;background:#fff}
+tr.row:hover{background:#faf5e6;cursor:pointer}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;color:#fff;background:var(--mut)}
+.tag.on{background:var(--gr)}.tag.ban{background:var(--rd)}
+input,select,textarea{font:inherit;padding:7px 10px;border:1px solid #cfcab8;border-radius:8px;background:#fff;color:var(--ink)}
+input:focus,textarea:focus{outline:2px solid #ffd26a}
+.btn{border:0;border-radius:8px;padding:7px 14px;cursor:pointer;color:#fff;background:var(--bl);font-weight:600}
+.btn.o{background:var(--ac)}.btn.r{background:var(--rd)}.btn.g{background:var(--gr)}.btn.x{background:var(--mut)}
+.btn:disabled{opacity:.5}
+.bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.fld{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)}
+.panel{border:1px solid #e3dfd2;border-radius:12px;padding:14px;margin-bottom:14px;background:#fffdf8}
+.panel h3{margin:0 0 10px;font-size:15px}
+#login{max-width:340px;margin:12vh auto;background:#fff;padding:26px;border-radius:16px;box-shadow:0 4px 24px #0002;display:flex;flex-direction:column;gap:12px}
+#login h2{margin:0}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw}
+#toast.on{opacity:1}
+pre{background:#14172b;color:#cfe3ff;padding:12px;border-radius:10px;overflow:auto;max-height:340px;font-size:12px}
+.hidden{display:none!important}
+.split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+@media(max-width:1000px){.split{grid-template-columns:1fr}}
+.mut{color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="login">
+  <h2>BangBang Admin</h2>
+  <div class="mut">Nhập mật khẩu quản trị. Lần chạy server đầu tiên, mật khẩu được in ra ở cửa sổ dòng lệnh.</div>
+  <input type="password" id="lpw" placeholder="Mật khẩu admin" autofocus>
+  <button class="btn o" id="lgo">ĐĂNG NHẬP</button>
+  <div id="lerr" style="color:var(--rd);min-height:18px"></div>
+</div>
+
+<div id="app" class="hidden">
+  <header><h1>🛠️ BangBang Admin</h1><span id="hs" class="mut" style="color:#cfd3e6"></span><button id="out">Đăng xuất</button></header>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n || 0).toLocaleString('vi-VN');
+const dt = (t) => (t ? new Date(t).toLocaleString('vi-VN') : '—');
+let token = sessionStorage.getItem('bbAdmin') || '', tab = 'home', sel = null, q = '', timer = 0;
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
+async function api(path, body) {
+  const opt = { headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } };
+  if (body !== undefined) { opt.method = 'POST'; opt.body = JSON.stringify(body); }
+  const r = await fetch('/admin/api' + path, opt);
+  if (r.status === 401) { logout(); throw new Error('Phiên đăng nhập hết hạn.'); }
+  return r.json();
+}
+function logout() { token = ''; sessionStorage.removeItem('bbAdmin'); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); clearInterval(timer); }
+async function login() {
+  $('#lerr').textContent = '';
+  const r = await fetch('/admin/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#lpw').value }) }).then((x) => x.json());
+  if (!r.ok) { $('#lerr').textContent = r.msg || 'Không đăng nhập được.'; return; }
+  token = r.token; sessionStorage.setItem('bbAdmin', token); start();
+}
+$('#lgo').onclick = login; $('#lpw').onkeydown = (e) => { if (e.key === 'Enter') login(); }; $('#out').onclick = logout;
+
+const TABS = [['home', 'Tổng quan'], ['users', 'Người chơi'], ['gift', 'Tặng quà'], ['ann', 'Thông báo'], ['rooms', 'Phòng đang mở'], ['set', 'Cài đặt']];
+function start() {
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#nav').innerHTML = TABS.map(([k, t]) => `<button data-t="${k}">${t}</button>`).join('');
+  $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.t); };
+  go(tab); clearInterval(timer); timer = setInterval(() => { if (tab === 'home' || tab === 'rooms') render(true); }, 8000);
+}
+function go(t) { tab = t; for (const b of $('#nav').children) b.classList.toggle('on', b.dataset.t === t); render(); }
+async function render(quiet) {
+  try {
+    const m = $('#main');
+    if (tab === 'home') {
+      const s = await api('/stats'); $('#hs').textContent = `${s.online} online`;
+      m.innerHTML = `<div class="cards"><div class="stat"><b>${s.online}</b><span>Đang online</span></div><div class="stat"><b>${s.accounts}</b><span>Tài khoản</span></div><div class="stat"><b>${s.rooms}</b><span>Phòng đang mở</span></div><div class="stat"><b>${Math.floor(s.uptime / 3600)}h ${Math.floor(s.uptime % 3600 / 60)}m</b><span>Server chạy được</span></div><div class="stat"><b>${s.mem} MB</b><span>RAM</span></div></div>
+        <div class="mut">Trang tự cập nhật mỗi 8 giây. Dùng các tab phía trên để quản lý người chơi, tặng quà, gửi thông báo.</div>`;
+    } else if (tab === 'users') await renderUsers(quiet);
+    else if (tab === 'gift') renderGift();
+    else if (tab === 'ann') m.innerHTML = `<div class="panel"><h3>Gửi thông báo tới mọi người đang online</h3><div class="bar"><input id="at" style="flex:1;min-width:260px" maxlength="200" placeholder="Nội dung thông báo (hiện trong khung chat và hộp thoại)"><button class="btn o" id="ago">GỬI</button></div></div>`,
+      $('#ago').onclick = async () => { const r = await api('/announce', { text: $('#at').value }); toast(r.msg || 'Lỗi'); if (r.ok) $('#at').value = ''; };
+    else if (tab === 'rooms') await renderRooms();
+    else if (tab === 'set') renderSet();
+  } catch (e) { toast(e.message); }
+}
+async function renderUsers(quiet) {
+  const m = $('#main');
+  if (!quiet || !$('#uq')) m.innerHTML = `<div class="bar"><input id="uq" placeholder="Tìm theo tên…" value="${esc(q)}" style="min-width:240px"><button class="btn" id="ub">TÌM</button></div><div class="split"><div id="ul" style="overflow:auto"></div><div id="ud"></div></div>`;
+  $('#ub').onclick = () => { q = $('#uq').value; renderUsers(true); }; $('#uq').onkeydown = (e) => { if (e.key === 'Enter') $('#ub').click(); };
+  const r = await api('/users?q=' + encodeURIComponent(q));
+  $('#ul').innerHTML = `<div class="mut" style="margin-bottom:6px">${r.total} người chơi${r.total > r.users.length ? ' (hiện ' + r.users.length + ')' : ''}</div><table><tr><th>Tên</th><th>Cấp</th><th>Bạc</th><th>Xu khóa</th><th>KC</th><th>Quái</th><th>Trận</th><th>Hoạt động</th><th></th></tr>${r.users.map((u) => `<tr class="row" data-n="${esc(u.name)}"><td><b>${esc(u.name)}</b></td><td>${u.lv}</td><td>${fmt(u.xu)}</td><td>${fmt(u.gold)}</td><td>${fmt(u.dia)}</td><td>${u.owned}</td><td>${u.matches}</td><td>${dt(u.last)}</td><td>${u.banned ? '<span class="tag ban">KHÓA</span> ' : ''}${u.online ? '<span class="tag on">online</span>' : ''}</td></tr>`).join('')}</table>`;
+  $('#ul').onclick = (e) => { const t = e.target.closest('tr.row'); if (t) { sel = t.dataset.n; showUser(); } };
+  if (sel) showUser();
+}
+async function showUser() {
+  const r = await api('/user?name=' + encodeURIComponent(sel)), d = $('#ud'); if (!d) return;
+  if (!r.ok) { d.innerHTML = '<div class="mut">Không còn tài khoản này.</div>'; return; }
+  const u = r.user, s = u.save || {}, st = s.stats || {};
+  d.innerHTML = `<div class="panel"><h3>${esc(u.name)} ${u.banned ? '<span class="tag ban">KHÓA</span>' : ''} ${u.online ? '<span class="tag on">online</span>' : ''}</h3>
+    <div class="mut">Tạo: ${dt(u.created)} · Hoạt động: ${dt(u.last)} · Bạn bè: ${u.friends} · Thư chưa nhận: ${u.mail}</div>
+    <div class="mut">Cấp ${u.lv} · Bạc ${fmt(u.xu)} · Xu khóa ${fmt(u.gold)} · Kim cương ${fmt(u.dia)} · ${u.owned} quái · ${st.wins || 0}/${st.matches || 0} thắng</div></div>
+    <div class="panel"><h3>Đổi mật khẩu</h3><div class="bar"><input id="np" placeholder="Mật khẩu mới (4–64 ký tự)"><button class="btn o" id="npg">ĐỔI</button></div></div>
+    <div class="panel"><h3>Chỉnh số liệu (để trống = giữ nguyên)</h3><div class="grid2">${['xu', 'gold', 'dia', 'lv', 'exp'].map((k) => `<label class="fld">${{ xu: 'Bạc', gold: 'Xu khóa', dia: 'Kim cương', lv: 'Cấp', exp: 'EXP' }[k]}<input type="number" min="0" data-k="${k}" placeholder="${s[k] != null ? s[k] : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:8px"><button class="btn g" id="pg">LƯU SỐ LIỆU</button></div></div>
+    <div class="panel"><h3>Thao tác</h3><div class="bar"><button class="btn g" id="gf">TẶNG QUÀ</button><button class="btn ${u.banned ? 'g' : 'r'}" id="bn">${u.banned ? 'MỞ KHÓA' : 'KHÓA TÀI KHOẢN'}</button><button class="btn x" id="mt">${u.muted ? 'CHO CHAT LẠI' : 'CẤM CHAT'}</button><button class="btn x" id="kk">KICK</button><button class="btn r" id="dl">XÓA</button></div></div>
+    <details><summary class="mut" style="cursor:pointer">Xem dữ liệu thô</summary><pre>${esc(JSON.stringify({ save: s, friends: u.friends, mail: (u.mail || []).length }, null, 1))}</pre></details>`;
+  $('#npg').onclick = async () => { const r2 = await api('/user/password', { name: u.name, pw: $('#np').value }); toast(r2.msg || 'Lỗi'); if (r2.ok) $('#np').value = ''; };
+  $('#pg').onclick = async () => { const set = {}; d.querySelectorAll('[data-k]').forEach((i) => { if (i.value !== '') set[i.dataset.k] = i.value; }); const r2 = await api('/user/patch', { name: u.name, set }); toast(r2.msg || 'Lỗi'); if (r2.ok) { renderUsers(true); } };
+  $('#gf').onclick = () => { giftTarget = u.name; go('gift'); };
+  $('#bn').onclick = async () => { const reason = u.banned ? '' : (prompt('Lý do khóa (có thể để trống):') || ''); const r2 = await api('/user/ban', { name: u.name, banned: !u.banned, reason }); toast(r2.msg); renderUsers(true); };
+  $('#mt').onclick = async () => { const r2 = await api('/user/mute', { name: u.name, muted: !u.muted }); toast(r2.msg); showUser(); };
+  $('#kk').onclick = async () => { const r2 = await api('/user/kick', { name: u.name }); toast(r2.msg); };
+  $('#dl').onclick = async () => { if (!confirm('Xóa vĩnh viễn tài khoản ' + u.name + '?')) return; const r2 = await api('/user/delete', { name: u.name }); toast(r2.msg); sel = null; renderUsers(); };
+}
+let giftTarget = '';
+const RW = [['xu', 'Bạc'], ['gold', 'Xu khóa'], ['dia', 'Kim cương'], ['exp', 'EXP'], ['cb', 'Rương đồng'], ['cg', 'Rương vàng'], ['stone', 'Đá cường hóa'], ['book', 'Sách kỹ năng'], ['stam', 'Thể lực'], ['bexp', 'Thẻ EXP x2 (trận)'], ['bxu', 'Thẻ Bạc x2 (trận)']];
+function renderGift() {
+  $('#main').innerHTML = `<div class="panel"><h3>Tặng quà qua thư</h3>
+    <div class="grid2"><label class="fld">Người nhận (tên, hoặc * = tất cả mọi người)<input id="gn" value="${esc(giftTarget)}" placeholder="vd: quang030 hoặc *"></label><label class="fld">Tiêu đề thư<input id="gt" value="Quà từ Admin" maxlength="60"></label></div>
+    <label class="fld" style="margin-top:8px">Lời nhắn<textarea id="gb" rows="2" maxlength="300" placeholder="Tặng bạn một món quà nhỏ"></textarea></label>
+    <h3 style="margin-top:12px">Phần thưởng</h3><div class="grid2">${RW.map(([k, n]) => `<label class="fld">${n}<input type="number" min="0" data-r="${k}" placeholder="0"></label>`).join('')}</div>
+    <div class="bar" style="margin-top:12px"><button class="btn o" id="ggo">GỬI QUÀ</button><span class="mut">Người chơi nhận thư trong game, bấm Nhận để cộng quà (mỗi thư chỉ nhận được một lần).</span></div></div>`;
+  $('#ggo').onclick = async () => {
+    const reward = {}; document.querySelectorAll('[data-r]').forEach((i) => { if (+i.value > 0) reward[i.dataset.r] = +i.value; });
+    const name = $('#gn').value.trim(); if (!name) { toast('Nhập tên người nhận.'); return; }
+    if (name === '*' && !confirm('Gửi quà cho TẤT CẢ người chơi?')) return;
+    const r = await api('/user/gift', { name, title: $('#gt').value, body: $('#gb').value, reward }); toast(r.msg || 'Lỗi');
+  };
+}
+async function renderRooms() {
+  const r = await api('/rooms'), m = $('#main');
+  m.innerHTML = r.rooms.length ? `<table><tr><th>ID</th><th>Tên phòng</th><th>Chủ phòng</th><th>Người chơi</th><th>Cỡ</th><th>Trạng thái</th><th></th></tr>${r.rooms.map((x) => `<tr><td>#${x.id}</td><td>${esc(x.name)}${x.priv ? ' 🔒' : ''}</td><td>${esc(x.host)}</td><td>${x.humans.map(esc).join(', ')}</td><td>${x.size}v${x.size}</td><td>${x.state}</td><td><button class="btn r" data-c="${x.id}">ĐÓNG</button></td></tr>`).join('')}</table>` : '<div class="mut">Chưa có phòng nào.</div>';
+  m.onclick = async (e) => { const b = e.target.closest('[data-c]'); if (!b || !confirm('Đóng phòng này?')) return; const r2 = await api('/room/close', { id: +b.dataset.c }); toast(r2.msg); renderRooms(); };
+}
+function renderSet() {
+  $('#main').innerHTML = `<div class="panel" style="max-width:420px"><h3>Đổi mật khẩu admin</h3><div class="grid2" style="grid-template-columns:1fr"><label class="fld">Mật khẩu hiện tại<input type="password" id="po"></label><label class="fld">Mật khẩu mới (ít nhất 6 ký tự)<input type="password" id="pn"></label><label class="fld">Nhập lại mật khẩu mới<input type="password" id="pn2"></label></div><div class="bar" style="margin-top:10px"><button class="btn o" id="pgo">ĐỔI MẬT KHẨU</button></div><div class="mut">Đổi xong bạn sẽ phải đăng nhập lại. Quên mật khẩu admin: chạy <code>node server.js --set-admin-password MATKHAUMOI</code> trên VPS.</div></div>`;
+  $('#pgo').onclick = async () => { if ($('#pn').value !== $('#pn2').value) { toast('Hai mật khẩu mới không khớp.'); return; } const r = await api('/password', { old: $('#po').value, pw: $('#pn').value }); toast(r.ok ? 'Đã đổi. Hãy đăng nhập lại.' : r.msg); if (r.ok) setTimeout(logout, 900); };
+}
+if (token) fetch('/admin/api/stats', { headers: { Authorization: 'Bearer ' + token } }).then((r) => (r.ok ? start() : logout())).catch(() => {});
+</script>
+</body>
+</html>

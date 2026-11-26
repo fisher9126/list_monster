@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BangBang Tank Remake</title>
+<link rel="stylesheet" href="hub.css">
 <style>
 :root{
   --ink:#1b1f3b; --cream:#fff6e0; --orange:#ff8a1f; --blue:#00a8ff; --red:#ff3f34; --gold:#ffd32a; --green:#3ddc84;
@@ -65,6 +66,9 @@ body.play{cursor:crosshair}
 #respawn{position:absolute;left:50%;top:40%;transform:translateX(-50%);text-align:center;font-size:30px;color:#fff;text-shadow:3px 3px 0 var(--ink);display:none}
 #respawn small{display:block;font-size:15px;margin-top:6px}
 #help{position:absolute;left:14px;bottom:14px;font-size:11px;padding:6px 10px;opacity:.9}
+#tut{position:absolute;left:50%;top:76px;transform:translateX(-50%);max-width:min(620px,92vw);text-align:center;font-size:19px;line-height:1.3;padding:10px 20px;background:rgba(255,246,224,.96);border:3px solid var(--ink);border-radius:16px;box-shadow:0 4px 0 var(--ink);animation:tutp 1s infinite alternate}
+#tut small{display:block;font-size:12px;opacity:.7;margin-top:3px}
+@keyframes tutp{to{box-shadow:0 4px 0 var(--ink),0 0 18px 4px rgba(255,211,42,.85)}}
 
 /* ---------- lobby ---------- */
 #lobby{position:fixed;inset:0;display:flex;justify-content:space-between;padding:22px;pointer-events:none}
@@ -113,6 +117,9 @@ body.play{cursor:crosshair}
 .mc .em{width:48px;height:48px;border-radius:50%;margin:0 auto 4px;border:2px solid var(--ink);display:grid;place-items:center;font-size:26px}
 .mc b{display:block;font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mc small{font-size:10px;opacity:.65}
+.mc{position:relative}
+.mc .bdg{font-size:10px;margin-top:2px;min-height:13px;color:#0b7a43}
+.mc.locked .em{filter:grayscale(.85) brightness(.85)} .mc.locked{background:#ece7da} .mc.locked .bdg{color:#b3261e}
 #detail{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
 #modelMsg{font-size:12px;line-height:1.4;padding:8px 10px}
 #modelMsg.ok{color:#0b7a43} #modelMsg.bad{color:#b3261e}
@@ -126,6 +133,7 @@ body.play{cursor:crosshair}
 
 <div id="hud" class="hidden">
   <div id="score"><div id="sB">0</div><div id="sT">4:00<small>25 HẠ GỤC</small></div><div id="sR">0</div></div>
+  <div id="tut" class="hidden"></div>
   <div id="me" class="panel">
     <div id="portrait">🔫</div>
     <div class="bars">
@@ -142,7 +150,7 @@ body.play{cursor:crosshair}
   <div id="help" class="panel">WASD di chuyển · Chuột ngắm + bắn · Q / E kỹ năng · R hoặc Space chiêu cuối khi đủ nộ</div>
 </div>
 
-<div id="lobby">
+<div id="lobby" class="hidden">
   <div class="col" id="lcol">
     <div class="logo">BANGBANG<small>50 QUÁI VẬT · 3D</small></div>
     <div class="panel" id="picker">
@@ -154,7 +162,8 @@ body.play{cursor:crosshair}
   <div class="col" id="rcol">
     <div class="panel" style="padding:14px 16px" id="detail"></div>
     <div class="panel" id="modelMsg"></div>
-    <button class="btn" id="play">CHIẾN NGAY</button>
+    <button class="btn" id="pickBack" style="font-size:18px;padding:8px 14px;background:linear-gradient(#6fd0ff,#1c87ff)">← TRANG CHỦ</button>
+    <button class="btn" id="play">DÙNG QUÁI NÀY</button>
   </div>
 </div>
 
@@ -164,6 +173,13 @@ body.play{cursor:crosshair}
 import * as THREE from 'https://artifactcdn.diabrowser.engineering/ajax/libs/three.js/three.module.js';
 import { ROSTER, BY_ID, KITS, YAW, loadMonster, modelBase } from './roster.js';
 import { fitToUnit } from './gltf_lite.js';
+
+/* Cầu nối giữa trận đấu (file này) và phần ngoài trận (hub.js). hub.js gắn các hàm hook vào đây. */
+const BB = {
+  cardBadge: () => ({}), onSelect: () => {}, pickerAction: () => startMatch(), onMatchEnd: () => '', goHome: () => {},
+  askLeave: null, lastMode: () => (lastOpts && lastOpts.mode) || '', netSendIn: () => {}, netSendSnap: () => {}, netSendEnd: () => {}, netLeave: () => {}, netNotice: () => {},
+  mods: () => ({ hp: 1, atk: 1, def: 0, spd: 1, aspd: 1, cdq: 1, cde: 1, rage: 1 }), canStart: () => true, onForfeit: () => {}
+};
 
 /* =====================================================================
    Helpers
@@ -711,8 +727,8 @@ const world = $('world');
 
 /* ---------- units ---------- */
 const BOT_NAMES = [['quang030', 'PPAP'], ['GODA', 'uprat88', 'MooneRed']];
-function makeUnit(key, team, name, isPlayer, slot, inst) {
-  const cfg = TANKS[key];
+function makeUnit(key, team, name, isPlayer, slot, inst, over) {
+  const cfg = over || TANKS[key];
   const ringColor = isPlayer ? 0xffd32a : team === 0 ? 0x00a8ff : 0xff3f34;
   const model = buildTank(cfg, ringColor, inst);
   scene.add(model.group);
@@ -723,6 +739,7 @@ function makeUnit(key, team, name, isPlayer, slot, inst) {
     dead: true, respawnT: 0, kills: 0, deaths: 0, dmg: 0, combo: 0, lastKill: -99, action: null, recoil: 0, flash: 0,
     ix: 0, iz: 0, wantShoot: false, tx: 0, tz: 0, vis: [true, true], path: [], pathT: 0, thinkT: Math.random() * .2,
     tgt: null, strafe: Math.random() < .5 ? 1 : -1, strafeT: 0, evadeT: 0, ex: 0, ez: 0, jit: 0, dustT: 0, ghost: false,
+    mod: { spd: 1, aspd: 1, cdq: 1, cde: 1, rage: 1 }, dummy: false, noRespawn: false,
     ...model
   };
   const tag = document.createElement('div');
@@ -763,7 +780,7 @@ function hurt(src, tgt, mult, o = {}) {
   if (tgt.shield > 0) { const a = Math.min(tgt.shield, dmg); tgt.shield -= a; dmg -= a; }
   tgt.hp -= dmg; tgt.flash = .15;
   src.dmg += raw;
-  src.rage = Math.min(100, src.rage + raw / 100 * 5);
+  src.rage = Math.min(100, src.rage + raw / 100 * 5 * src.mod.rage);
   tgt.rage = Math.min(100, tgt.rage + raw / 100 * 8);
   if (tgt.isPlayer) tgt.flash = .2;
   floatText(tgt.x, 1.7 * tgt.cfg.scale, tgt.z, (crit > 1 ? '' : '') + raw, crit > 1 ? 'crit' : (tgt.isPlayer ? 'hurt' : ''));
@@ -802,22 +819,26 @@ function damageCrate(cr, dmg) {
 }
 
 /* ---------- projectiles / skills ---------- */
-function spawnBullet(o) {
+function makeBulletMesh(r, wave, color) {
   const mesh = new THREE.Group();
-  if (!o.wave) {
-    const core = new THREE.Mesh(bulletGeo, new THREE.MeshBasicMaterial({ color: 0xffffff })); core.scale.setScalar(o.r * 1.1); mesh.add(core);
+  if (!wave) {
+    const core = new THREE.Mesh(bulletGeo, new THREE.MeshBasicMaterial({ color: 0xffffff })); core.scale.setScalar(r * 1.1); mesh.add(core);
   }
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprTex, color: o.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  halo.scale.setScalar(o.wave ? 2.4 : o.r * 7); mesh.add(halo);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.scale.setScalar(wave ? 2.4 : r * 7); mesh.add(halo);
+  return mesh;
+}
+function spawnBullet(o) {
+  const mesh = makeBulletMesh(o.r, !!o.wave, o.color);
   scene.add(mesh);
   bullets.push({
-    x: o.x, z: o.z, dx: Math.cos(o.ang), dz: Math.sin(o.ang), speed: o.speed, r: o.r, mult: o.mult, range: o.range, dist: 0,
+    id: ++mp.bid, x: o.x, z: o.z, dx: Math.cos(o.ang), dz: Math.sin(o.ang), speed: o.speed, r: o.r, mult: o.mult, range: o.range, dist: 0,
     owner: o.owner, team: o.owner.team, color: o.color, pierce: !!o.pierce, wave: !!o.wave, hit: new Set(), hitC: new Set(), mesh
   });
 }
 function basicAttack(u) {
   if (u.cd.atk > 0 || u.stunT > 0 || u.action || u.dead) return;
-  u.cd.atk = 1 / u.cfg.aspd;
+  u.cd.atk = 1 / (u.cfg.aspd * u.mod.aspd);
   const a = u.aim, c = Math.cos(a), s = Math.sin(a), mx = u.x + c * .95 * u.cfg.scale, mz = u.z + s * .95 * u.cfg.scale;
   const kit = u.cfg.kit, pc = u.cfg.proj;
   if (kit === 'marksman') {
@@ -916,6 +937,8 @@ function castSkill(u, k) {
     }
   }
   u.reveal = Math.max(u.reveal, 1.2); u.atkAnim = .6;
+  if (k === 'q' || k === 'e') u.cd[k] *= k === 'q' ? u.mod.cdq : u.mod.cde;
+  if (k === 'r') u.ults = (u.ults || 0) + 1;
   return true;
 }
 
@@ -1033,12 +1056,12 @@ function setGhost(u, on) {
   for (const o of u.outlines) o.visible = !on;
 }
 function updateUnit(u, dt) {
-  if (u.dead) { u.respawnT -= dt; if (u.respawnT <= 0) { respawn(u); u.tag.style.display = ''; if (u.isPlayer) $('respawn').style.display = 'none'; } return; }
+  if (u.dead) { if (u.noRespawn) return; u.respawnT -= dt; if (u.respawnT <= 0) { respawn(u); u.tag.style.display = ''; if (u.isPlayer) $('respawn').style.display = 'none'; } return; }
   for (const k of ['atk', 'q', 'e']) u.cd[k] = Math.max(0, u.cd[k] - dt);
   u.slowT -= dt; u.stunT -= dt; u.hasteT -= dt; u.invulnT -= dt; u.reveal -= dt; u.tauntT -= dt; u.flash -= dt; u.recoil = Math.max(0, u.recoil - dt * 9); u.atkAnim -= dt; u.spin = Math.max(0, (u.spin || 0) - dt);
   if (u.shieldT > 0) { u.shieldT -= dt; if (u.shieldT <= 0) u.shield = 0; }
   u.rage = Math.min(100, u.rage + dt);
-  if (u.isPlayer) playerControl(u); else botAI(u, dt);
+  if (u.isPlayer) playerControl(u); else if (u.remote) remoteControl(u); else if (!u.dummy) botAI(u, dt); else { u.ix = u.iz = 0; u.wantShoot = false; }
   const r = TILE_R * u.cfg.scale;
   if (u.action) {
     const A = u.action; A.t += dt; const k = Math.min(1, A.t / A.dur);
@@ -1067,7 +1090,7 @@ function updateUnit(u, dt) {
     }
     u.vx = u.vz = 0;
   } else {
-    const sp = u.stunT > 0 ? 0 : u.cfg.spd * (u.slowT > 0 ? 1 - u.slowV : 1) * (u.hasteT > 0 ? 1.4 : 1);
+    const sp = u.stunT > 0 ? 0 : u.cfg.spd * u.mod.spd * (u.slowT > 0 ? 1 - u.slowV : 1) * (u.hasteT > 0 ? 1.4 : 1);
     const k = Math.min(1, 14 * dt);
     u.vx += (u.ix * sp - u.vx) * k; u.vz += (u.iz * sp - u.vz) * k;
     u.x += u.vx * dt; u.z += u.vz * dt; resolveTiles(u, r);
@@ -1250,11 +1273,11 @@ const mmStatic = document.createElement('canvas'); mmStatic.width = 432; mmStati
 }
 function updateHUD() {
   $('sB').textContent = score[0]; $('sR').textContent = score[1];
-  const t = Math.max(0, Math.ceil(timeLeft)); $('sT').firstChild.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  const t = Math.max(0, Math.ceil(timeLeft)); $('sT').firstChild.textContent = rule && rule.hideTime ? '∞' : Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   if (!P) return;
   const hp = $('hpB'); hp.firstChild.style.width = clamp(P.hp / P.maxHp, 0, 1) * 100 + '%'; hp.lastChild.textContent = `${Math.max(0, Math.ceil(P.hp))}/${P.maxHp}` + (P.shield > 0 ? ` (+${Math.ceil(P.shield)})` : '');
   const rg = $('rgB'); rg.firstChild.style.width = P.rage + '%'; rg.lastChild.textContent = P.rage >= 100 ? 'NỘ ĐẦY · NHẤN R' : `NỘ ${Math.floor(P.rage)}/100`; rg.classList.toggle('full', P.rage >= 100);
-  const cds = [P.cd.atk, P.cd.q, P.cd.e], tot = [1 / P.cfg.aspd, P.cfg.cdQ, P.cfg.cdE];
+  const cds = [P.cd.atk, P.cd.q, P.cd.e], tot = [1 / (P.cfg.aspd * P.mod.aspd), P.cfg.cdQ * P.mod.cdq, P.cfg.cdE * P.mod.cde];
   for (let i = 0; i < 3; i++) { const e = skEls[i]; if (!e) continue; e.o.style.transform = `scaleY(${clamp(cds[i] / tot[i], 0, 1)})`; e.n.textContent = cds[i] > .05 && i > 0 ? cds[i].toFixed(1) : ''; }
   const u = skEls[3]; if (u) { u.el.classList.toggle('ready', P.rage >= 100); u.o.style.transform = `scaleY(${clamp(1 - P.rage / 100, 0, 1)})`; u.n.textContent = ''; }
   if (P.dead) $('respawn').innerHTML = `Bạn đã bị hạ gục<small>Hồi sinh sau ${Math.max(0, Math.ceil(P.respawnT))} giây</small>`;
@@ -1274,6 +1297,9 @@ function updateHUD() {
    Match flow
 ===================================================================== */
 function resetWorld() {
+  if (rule && rule.end) rule.end(); rule = null;
+  for (const [, o] of mp.nb) scene.remove(o.mesh); mp.nb.clear();
+  for (const o of mp.npk) scene.remove(o.mesh); mp.npk.length = 0;
   for (const b of bullets) scene.remove(b.mesh); bullets.length = 0;
   for (const z of zones) if (z.ring) scene.remove(z.ring); zones.length = 0;
   for (const l of lobs) scene.remove(l.mesh); lobs.length = 0; later.length = 0;
@@ -1287,51 +1313,264 @@ async function loadInst(cfg) {
   try { return await loadMonster(cfg); }
   catch (e) { lastLoadErr = (e && e.message) || String(e); console.warn('[monster]', cfg.id, lastLoadErr); return null; }
 }
-let starting = false;
-async function startMatch() {
-  if (starting) return; starting = true;
+/* =====================================================================
+   Chơi mạng. Chủ phòng (host) chạy toàn bộ mô phỏng, nhận phím của người khác và gửi snapshot 20 lần/giây.
+   Khách (guest) không mô phỏng: gửi phím lên, nhận snapshot rồi vẽ lại (có làm mượt vị trí).
+===================================================================== */
+const mp = { role: 'off', me: '', ev: [], sendT: 0, inT: 0, cq: 0, ce: 0, cr: 0, bid: 0, nb: new Map(), npk: [], units: {}, ready: false, goEarly: false, inp: null, lastKills: 0 };
+const mpOn = () => mp.role !== 'off';
+const r2 = (v) => Math.round(v * 100) / 100;
+const mulberry32 = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+function mpRec(...a) { if (mp.role === 'host' && mp.ev.length < 80) mp.ev.push(a); }
+{
+  /* gói các hàm hiệu ứng để host ghi lại sự kiện (số sát thương, nổ, âm thanh, bảng hạ gục) gửi cho khách phát lại */
+  const _ft = floatText, _bu = burst, _rf = ringFx, _sf = sfx, _fd = feed;
+  floatText = (x, y, z, t, c) => { mpRec('f', x, y, z, t, c); _ft(x, y, z, t, c); };
+  burst = (x, y, z, n, o) => { mpRec('b', x, y, z, n, o); _bu(x, y, z, n, o); };
+  ringFx = (x, z, r, c, d, y) => { mpRec('r', x, z, r, c, d, y); _rf(x, z, r, c, d, y); };
+  sfx = (k, x, z) => { mpRec('s', k, x, z); _sf(k, x, z); };
+  feed = (h) => { mpRec('d', h); _fd(h); };
+}
+/* ----- host ----- */
+function remoteControl(u) {
+  const d = u.netIn;
+  if (!d || performance.now() - u.netT > 700) { u.ix = u.iz = 0; u.wantShoot = false; return; }
+  const l = Math.hypot(d.ix, d.iz); u.ix = l > 1 ? d.ix / l : +d.ix || 0; u.iz = l > 1 ? d.iz / l : +d.iz || 0;
+  u.tx = Number.isFinite(d.tx) ? d.tx : u.x; u.tz = Number.isFinite(d.tz) ? d.tz : u.z;
+  u.aimTarget = Math.atan2(u.tz - u.z, u.tx - u.x); u.wantShoot = !!d.sh;
+  if ((d.cq | 0) > (u.sq | 0)) { u.sq = d.cq; castSkill(u, 'q'); }
+  if ((d.ce | 0) > (u.se | 0)) { u.se = d.ce; castSkill(u, 'e'); }
+  if ((d.cr | 0) > (u.sr | 0)) { u.sr = d.cr; castSkill(u, 'r'); }
+}
+function mpSnap() {
+  const crDead = []; for (const [k, c] of crates) if (!c.alive) crDead.push(k);
+  const sn = {
+    tm: r2(timeLeft), sc: [score[0], score[1]],
+    u: units.map((e) => ({ x: r2(e.x), z: r2(e.z), y: r2(e.y), a: r2(e.aim), f: r2(e.face), h: Math.round(e.hp), m: e.maxHp, s: Math.round(e.shield), r: Math.round(e.rage), dd: e.dead ? 1 : 0,
+      c: [r2(e.cd.atk), r2(e.cd.q), r2(e.cd.e)], st: e.stunT > 0 ? 1 : 0, hs: e.hasteT > 0 ? 1 : 0, rv: e.reveal > 0 ? 1 : 0, ac: e.action ? 1 : 0, sp: r2(Math.max(0, e.spin || 0)),
+      k: e.kills, d: e.deaths, dm: Math.round(e.dmg), ul: e.ults || 0, iv: e.invulnT > 0 ? 1 : 0, rt: r2(Math.max(0, e.respawnT)), aa: r2(Math.max(0, e.atkAnim)), rc: r2(e.recoil), vx: r2(e.vx), vz: r2(e.vz) })),
+    b: bullets.map((b) => [b.id, r2(b.x), r2(b.z), b.r, b.wave ? 1 : 0, b.color]), cr: crDead,
+    pk: pickups.filter((p) => p.perma).map((p) => (p.alive ? 1 : 0)), pd: pickups.filter((p) => !p.perma && p.alive).map((p) => [r2(p.x), r2(p.z)]), ev: mp.ev
+  };
+  mp.ev = []; return sn;
+}
+function mpHostStep(dt) { mp.sendT += dt; if (mp.sendT >= .05) { mp.sendT = 0; BB.netSendSnap(mpSnap()); } }
+/* ----- khách ----- */
+function mpApply(sn) {
+  if (mp.role !== 'guest' || !mp.ready || !sn || !sn.u) return;
+  sn.u.forEach((a, i) => {
+    const u = units[i]; if (!u) return;
+    u.nx = a.x; u.nz = a.z; u.y = a.y; u.face = a.f; u.hp = a.h; u.maxHp = a.m; u.shield = a.s; u.rage = a.r;
+    u.cd.atk = a.c[0]; u.cd.q = a.c[1]; u.cd.e = a.c[2]; u.stunT = a.st; u.hasteT = a.hs; u.reveal = a.rv; u.spin = a.sp;
+    u.vx = a.vx; u.vz = a.vz; u.atkAnim = a.aa; u.recoil = a.rc; u.invulnT = a.iv ? 1 : 0; u.kills = a.k; u.deaths = a.d; u.dmg = a.dm; u.ults = a.ul; u.respawnT = a.rt;
+    u.action = a.ac ? { type: 'dash' } : null;
+    if (u !== P) u.aim = a.a;
+    const dead = !!a.dd;
+    if (dead !== u.dead) {
+      u.dead = dead;
+      if (dead) { u.g.visible = false; u.tag.style.display = 'none'; }
+      else { u.x = a.x; u.z = a.z; u.tag.style.display = ''; }
+      if (u === P) $('respawn').style.display = dead ? 'block' : 'none';
+    }
+  });
+  if (P && P.kills > mp.lastKills) { banner(P.kills - mp.lastKills > 1 ? 'Multi Kill!' : 'Hạ gục!'); }
+  if (P) mp.lastKills = P.kills;
+  score[0] = sn.sc[0]; score[1] = sn.sc[1]; timeLeft = sn.tm;
+  const seen = new Set();
+  for (const [id, x, z, r, w, c] of sn.b) {
+    seen.add(id); let o = mp.nb.get(id);
+    if (!o) { o = { mesh: makeBulletMesh(r, !!w, c) }; mp.nb.set(id, o); scene.add(o.mesh); }
+    o.mesh.position.set(x, .65, z); spawnP(x, .65, z, 0, 0, 0, .25, .5, c);
+  }
+  for (const [id, o] of mp.nb) if (!seen.has(id)) { scene.remove(o.mesh); mp.nb.delete(id); }
+  const cd = new Set(sn.cr);
+  for (const c of crates.values()) { const dead = cd.has(c.z * W + c.x); if (c.alive && dead) { c.alive = false; c.mesh.visible = false; } else if (!c.alive && !dead) { c.alive = true; c.mesh.visible = true; } }
+  const perma = pickups.filter((p) => p.perma); perma.forEach((p, i) => { p.alive = !!sn.pk[i]; p.mesh.visible = p.alive; });
+  const keep = new Set(sn.pd.map((q) => q[0] + ',' + q[1]));
+  for (let i = mp.npk.length - 1; i >= 0; i--) if (!keep.has(mp.npk[i].k)) { scene.remove(mp.npk[i].mesh); mp.npk.splice(i, 1); }
+  for (const q of sn.pd) { const k = q[0] + ',' + q[1]; if (!mp.npk.some((o) => o.k === k)) { const m = makeMedMesh(.65); m.position.set(q[0], .35, q[1]); scene.add(m); mp.npk.push({ k, mesh: m }); } }
+  for (const e of sn.ev || []) {
+    if (e[0] === 'f') floatText(e[1], e[2], e[3], e[4], e[5]); else if (e[0] === 'b') burst(e[1], e[2], e[3], e[4], e[5]);
+    else if (e[0] === 'r') ringFx(e[1], e[2], e[3], e[4], e[5], e[6]); else if (e[0] === 's') sfx(e[1], e[2], e[3]); else if (e[0] === 'd') feed(e[1]);
+  }
+}
+function mpGuestStep(dt) {
+  if (P && !P.dead) {
+    let ix = 0, iz = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1; if (keys.has('KeyS') || keys.has('ArrowDown')) iz += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1; if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+    ray.setFromCamera(new THREE.Vector2(mouse.x, mouse.y), camera);
+    let tx = P.x, tz = P.z; if (ray.ray.intersectPlane(gplane, gpt)) { tx = gpt.x; tz = gpt.z; }
+    if (pressed.has('KeyQ')) mp.cq++; if (pressed.has('KeyE')) mp.ce++; if (pressed.has('KeyR') || pressed.has('Space')) mp.cr++;
+    mp.inp = { ix, iz, tx: r2(tx), tz: r2(tz), sh: mouse.down ? 1 : 0, cq: mp.cq, ce: mp.ce, cr: mp.cr };
+    P.aim = Math.atan2(tz - P.z, tx - P.x);
+  } else mp.inp = { ix: 0, iz: 0, tx: P ? P.x : 0, tz: P ? P.z : 0, sh: 0, cq: mp.cq, ce: mp.ce, cr: mp.cr };
+  pressed.clear();
+  mp.inT += dt; if (mp.inT >= 1 / 30) { mp.inT = 0; BB.netSendIn(mp.inp); }
+  const k = Math.min(1, 14 * dt);
+  for (const u of units) if (!u.dead && u.nx !== undefined) { if (Math.hypot(u.nx - u.x, u.nz - u.z) > 4) { u.x = u.nx; u.z = u.nz; } else { u.x += (u.nx - u.x) * k; u.z += (u.nz - u.z) * k; } }
+}
+
+let starting = false, rule = null, lastOpts = null;
+const scoreOutcome = () => (score[0] === score[1] ? 'draw' : score[0] > score[1] ? 'win' : 'lose');
+/* ô trống gần (tx,tz) nhất, dùng để đặt vòng sáng và bia tập */
+function freeNear(tx, tz) {
+  for (let r = 0; r < 9; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = tx + dx, z = tz + dz;
+    if (x > 0 && z > 0 && x < W - 1 && z < H - 1 && !solidT(x, z) && tch(x, z) !== 'b') return { x: x + .5, z: z + .5 };
+  }
+  return { x: tx + .5, z: tz + .5 };
+}
+/* ----- luật từng loại trận ----- */
+function pvpRule(o) {
+  const goal = o.goal || KILL_GOAL;
+  $('sT').querySelector('small').textContent = goal + ' HẠ GỤC';
+  return { mode: 'pvp', done: () => (timeLeft <= 0 || score[0] >= goal || score[1] >= goal ? scoreOutcome() : null) };
+}
+function pveRule() {
+  const foes = units.filter((u) => u.team === 1);
+  $('sT').querySelector('small').textContent = 'ĐỊCH CÒN LẠI';
+  return {
+    mode: 'pve',
+    tick() { score[1] = foes.filter((u) => !u.dead).length; },
+    done() { if (foes.every((u) => u.dead)) return 'win'; if (timeLeft <= 0 || P.deaths >= 3) return 'lose'; return null; }
+  };
+}
+function tutorialRule() {
+  const rings = [freeNear(10, 6), freeNear(16, 18), freeNear(21, 10)].map((p) => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(.7, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffd32a, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(p.x, .08, p.z); scene.add(m); return { ...p, m, got: false };
+  });
+  const dummies = units.filter((u) => u.dummy), boss = units.find((u) => u.boss);
+  [freeNear(27, 5), freeNear(28, 12), freeNear(26, 19)].forEach((p, i) => { if (dummies[i]) { dummies[i].x = p.x; dummies[i].z = p.z; dummies[i].face = dummies[i].aim = Math.PI; } });
+  dummies.forEach((d) => { d.invulnT = 99999; });
+  boss.dead = true; boss.g.visible = false; boss.tag.style.display = 'none';
+  $('sT').querySelector('small').textContent = 'TÂN THỦ';
+  const say = (a, b) => { const e = $('tut'); e.classList.remove('hidden'); e.innerHTML = a + (b ? `<small>${b}</small>` : ''); };
+  let stage = 1;
+  say('Dùng <b>W A S D</b> chạy qua 3 vòng sáng (0/3)');
+  return {
+    mode: 'tutorial', hideTime: true,
+    tick() {
+      if (stage === 1) {
+        for (const r of rings) {
+          if (r.got) continue;
+          r.m.scale.setScalar(1 + Math.sin(T * 6) * .1);
+          if (!P.dead && Math.hypot(P.x - r.x, P.z - r.z) < 1.1) { r.got = true; scene.remove(r.m); ringFx(r.x, r.z, 1.8, 0x7dffb0, .5); sfx('pick', r.x, r.z); }
+        }
+        const n = rings.filter((r) => r.got).length; say(`Dùng <b>W A S D</b> chạy qua 3 vòng sáng (${n}/3)`);
+        if (n === 3) { stage = 2; dummies.forEach((d) => { d.invulnT = 0; }); banner('Tốt lắm!'); }
+      } else if (stage === 2) {
+        const n = dummies.filter((d) => d.dead).length;
+        say(`Rê <b>chuột</b> để ngắm, <b>giữ chuột trái</b> để bắn hạ 3 bia tập (${n}/3)`, 'Thử thêm phím Q và E để dùng kỹ năng');
+        if (n === 3) { stage = 3; respawn(boss, true); boss.tag.style.display = ''; P.rage = 100; banner('Boss xuất hiện!'); }
+      } else {
+        say('Thanh Nộ đã đầy! Bấm <b>SPACE</b> (hoặc R) để tung chiêu cuối', 'Ngắm vào Boss rồi bấm Space, kết hợp bắn thường để hạ nó');
+      }
+    },
+    done: () => (stage === 3 && boss.dead && boss.deaths > 0 ? 'win' : null),
+    end() { rings.forEach((r) => scene.remove(r.m)); $('tut').classList.add('hidden'); }
+  };
+}
+/* opts: { mode: 'pvp' | 'pve' | 'tutorial', nAllies, nEnemies, goal, time, enemies:[{id,hpm,atkm,boss}], banner } */
+async function startMatch(opts = {}) {
+  if (starting) return; starting = true; lastOpts = opts;
+  const mode = opts.mode || 'pvp';
+  mp.role = mode === 'mp' ? opts.role : 'off'; mp.me = opts.me || ''; mp.cq = mp.ce = mp.cr = 0; mp.ev = []; mp.units = {}; mp.ready = false; mp.goEarly = false; mp.lastKills = 0; mp.sendT = 0; mp.inT = 0;
   const btn = $('play'); btn.disabled = true; btn.textContent = 'ĐANG NẠP MODEL…';
   try {
     audioCtx(); if (AC && AC.state === 'suspended') AC.resume();
     const pool = ROSTER.filter((r) => r.id !== selKey), pickBot = () => pool[Math.floor(Math.random() * pool.length)];
-    const plan = [{ cfg: TANKS[selKey], team: 0, name: 'Bạn', isPlayer: true, slot: 0 }]
-      .concat(BOT_NAMES[0].map((n, i) => ({ cfg: pickBot(), team: 0, name: n, slot: i + 1 })))
-      .concat(BOT_NAMES[1].map((n, i) => ({ cfg: pickBot(), team: 1, name: n, slot: i })));
+    const mk = (cfg, team, name, slot, x = {}) => ({ cfg, team, name, slot, ...x });
+    let plan;
+    if (mode === 'tutorial') {
+      plan = [mk(TANKS[selKey], 0, 'Bạn', 0, { isPlayer: true })]
+        .concat([0, 1, 2].map((i) => mk(TANKS.Blob_PinkBlob, 1, 'Bia ' + (i + 1), i, { dummy: true, noRespawn: true, hpFix: 300 })))
+        .concat([mk(TANKS.Big_Yeti, 1, 'Boss Tân Thủ', 3, { boss: true, noRespawn: true, hpFix: 1500, atkm: .4, scale: 1.3 })]);
+    } else if (mode === 'pve') {
+      plan = [mk(TANKS[selKey], 0, 'Bạn', 0, { isPlayer: true })]
+        .concat(BOT_NAMES[0].slice(0, opts.nAllies == null ? 2 : opts.nAllies).map((n, i) => mk(pickBot(), 0, n, i + 1)))
+        .concat(opts.enemies.map((e, i) => mk(TANKS[e.id], 1, TANKS[e.id].name + (e.boss ? ' (Boss)' : ''), i, { hpm: e.hpm, atkm: e.atkm, scale: e.boss ? 1.35 : 1, noRespawn: true, boss: !!e.boss })));
+    } else if (mode === 'mp') {
+      /* plan do server gửi; bot chọn quái bằng seed chung nên mọi máy ra cùng một kết quả */
+      const rnd = mulberry32(opts.seed || 1);
+      plan = opts.plan.map((p) => {
+        const human = p.kind === 'human', pick = ROSTER[Math.floor(rnd() * ROSTER.length)];
+        return mk(TANKS[p.tank] || pick, p.team, p.name, p.slot, { isPlayer: human && p.name === opts.me, remote: human && p.name !== opts.me && opts.role === 'host', pid: human ? p.name : null, mods: human ? p.mods : null, mirror: opts.role === 'guest' });
+      });
+    } else {
+      plan = [mk(TANKS[selKey], 0, 'Bạn', 0, { isPlayer: true })]
+        .concat(BOT_NAMES[0].slice(0, opts.nAllies == null ? 2 : opts.nAllies).map((n, i) => mk(pickBot(), 0, n, i + 1)))
+        .concat(BOT_NAMES[1].slice(0, opts.nEnemies == null ? 3 : opts.nEnemies).map((n, i) => mk(pickBot(), 1, n, i)));
+    }
     const insts = await Promise.all(plan.map((p) => loadInst(p.cfg)));
     resetWorld(); clearPreview();
-    score[0] = score[1] = 0; timeLeft = ROUND_TIME; T = 0;
-    plan.forEach((p, i) => { const u = makeUnit(p.cfg.id, p.team, p.name, !!p.isPlayer, p.slot, insts[i]); units.push(u); if (p.isPlayer) P = u; });
+    score[0] = score[1] = 0; T = 0; timeLeft = mode === 'tutorial' ? 99999 : (opts.time || ROUND_TIME);
+    /* chỉ số của người chơi lấy từ Kho Quái (cấp, sao, linh kiện, kỹ năng); bot đội mình và đối thủ đấu thường được cộng 80% mức tăng đó để trận cân */
+    const pm = BB.mods(selKey);
+    plan.forEach((p, i) => {
+      const over = p.scale && p.scale !== 1 ? { ...p.cfg, scale: p.cfg.scale * p.scale } : null;
+      const u = makeUnit(p.cfg.id, p.team, p.name, !!p.isPlayer, p.slot, insts[i], over);
+      let hp = 1, atk = 1;
+      const mm = p.mods || (p.isPlayer ? pm : null);
+      if (mm) { hp = mm.hp; atk = mm.atk; u.armor += mm.def; Object.assign(u.mod, { spd: mm.spd, aspd: mm.aspd, cdq: mm.cdq, cde: mm.cde, rage: mm.rage }); }
+      else if (mode !== 'mp' && (mode === 'pvp' || p.team === 0)) { hp = 1 + (pm.hp - 1) * .8; atk = 1 + (pm.atk - 1) * .8; }
+      hp *= p.hpm || 1; atk *= p.atkm || 1;
+      u.maxHp = p.hpFix || Math.round(u.maxHp * hp); u.hp = u.maxHp; u.atk = Math.round(u.atk * atk);
+      if (p.dummy) { u.dummy = true; u.armor = 0; }
+      if (p.noRespawn) u.noRespawn = true;
+      if (p.boss) u.boss = true;
+      if (p.pid) { u.pid = p.pid; mp.units[p.pid] = u; }
+      if (p.remote) { u.remote = true; u.sq = u.se = u.sr = 0; }
+      if (p.mirror) u.nx = u.nz = 0;
+      units.push(u); if (p.isPlayer) P = u;
+    });
+    if (!P) P = units.find((u) => u.pid) || units[0];
     units.forEach(u => respawn(u, true));
+    if (mp.role === 'guest') for (const u of units) { u.nx = u.x; u.nz = u.z; }
+    rule = mode === 'tutorial' ? tutorialRule() : mode === 'pve' ? pveRule() : pvpRule(opts);
+    if (mp.role === 'guest') rule.done = () => null;
     camTarget.set(clamp(P.x, 9, W - 9), 0, clamp(P.z, 7, H - 6));
     $('lobby').classList.add('hidden'); $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
+    if (mode !== 'tutorial') $('tut').classList.add('hidden');
     $('respawn').style.display = 'none'; feedEl.innerHTML = '';
     document.body.classList.add('play');
-    $('portrait').textContent = P.cfg.icon; $('portrait').style.background = P.cfg.color; $('meName').textContent = P.cfg.name; $('meTeam').textContent = 'Đội Xanh';
+    $('portrait').textContent = P.cfg.icon; $('portrait').style.background = P.cfg.color; $('meName').textContent = P.cfg.name; $('meTeam').textContent = P.team ? 'Đội Đỏ' : 'Đội Xanh';
     buildSkillBar(P.cfg);
     const failed = insts.filter((x) => !x).length;
-    state = 'play'; banner(failed ? `Chiến! (${failed} quái dùng hình dự phòng)` : 'Chiến!');
+    if (mode === 'mp') {
+      mp.ready = true; state = mp.goEarly ? 'play' : 'wait';
+      if (state === 'play') banner('Chiến!'); else if (failed) feed(`${failed} quái dùng hình dự phòng`);
+    } else { state = 'play'; banner(failed ? `Chiến! (${failed} quái dùng hình dự phòng)` : (opts.banner || 'Chiến!')); }
   } finally { starting = false; btn.disabled = false; btn.textContent = 'CHIẾN NGAY'; }
 }
-function endMatch() {
+function endMatch(out) {
   if (state !== 'play') return;
   state = 'end'; mouse.down = false; document.body.classList.remove('play');
-  const w = score[0] === score[1] ? -1 : score[0] > score[1] ? 0 : 1;
-  const title = w === -1 ? 'HÒA' : w === 0 ? 'CHIẾN THẮNG' : 'THẤT BẠI';
-  const col = w === -1 ? '#8c8f99' : w === 0 ? '#00a8ff' : '#ff3f34';
+  const mode = rule ? rule.mode : 'pvp'; out = out || scoreOutcome();
+  if (mp.role === 'host') { try { BB.netSendSnap(mpSnap()); BB.netSendEnd(out); } catch (e) { console.warn(e); } }
+  if (mpOn() && P.team === 1) out = out === 'win' ? 'lose' : out === 'lose' ? 'win' : out;
+  const title = mode === 'tutorial' ? 'HOÀN THÀNH TÂN THỦ!' : out === 'draw' ? 'HÒA' : out === 'win' ? 'CHIẾN THẮNG' : 'THẤT BẠI';
+  const col = out === 'draw' ? '#8c8f99' : out === 'win' ? '#00a8ff' : '#ff3f34';
   const rows = [...units].sort((a, b) => b.kills - a.kills || b.dmg - a.dmg);
-  const mvp = rows[0];
-  $('endBox').innerHTML = `<h1 style="background:none;color:${col}">${title}</h1>
-    <div style="font-size:22px">Xanh ${score[0]} — ${score[1]} Đỏ</div>
+  const mvp = mode === 'pvp' ? rows[0] : rows.find((u) => u.team === 0);
+  let rw = '';
+  try { rw = BB.onMatchEnd({ mode, opts: lastOpts, outcome: out, kills: P.kills, deaths: P.deaths, dmg: Math.round(P.dmg), ults: P.ults || 0, mvp: mvp === P, id: P.cfg.id, kit: P.cfg.kit }) || ''; }
+  catch (e) { console.warn('[hub] onMatchEnd', e); }
+  const table = mode === 'tutorial' ? '' : `<div style="font-size:22px">${mode === 'pve' ? 'Địch còn lại: ' + score[1] : `Xanh ${score[0]} — ${score[1]} Đỏ`}</div>
     <table><tr><th>Người chơi</th><th>Xe</th><th>Hạ</th><th>Chết</th><th>Sát thương</th></tr>
-    ${rows.map(u => `<tr class="${u.team ? 'r' : 'b'} ${u.isPlayer ? 'me' : ''}"><td>${u === mvp ? '⭐ ' : ''}${u.name}</td><td>${u.cfg.name}</td><td>${u.kills}</td><td>${u.deaths}</td><td>${Math.round(u.dmg)}</td></tr>`).join('')}</table>
-    <button class="btn" id="again" style="font-size:22px">CHƠI LẠI</button> <button class="btn" id="back" style="font-size:22px;background:linear-gradient(#6fd0ff,#1c87ff)">VỀ SẢNH</button>`;
+    ${rows.map(u => `<tr class="${u.team ? 'r' : 'b'} ${u.isPlayer ? 'me' : ''}"><td>${u === mvp ? '⭐ ' : ''}${u.name}</td><td>${u.cfg.name}</td><td>${u.kills}</td><td>${u.deaths}</td><td>${Math.round(u.dmg)}</td></tr>`).join('')}</table>`;
+  $('endBox').innerHTML = `<h1 style="background:none;color:${col}">${title}</h1>${table}${rw}
+    ${mode === 'tutorial' || mpOn() ? '' : '<button class="btn" id="again" style="font-size:22px">CHƠI LẠI</button> '}<button class="btn" id="back" style="font-size:22px;background:linear-gradient(#6fd0ff,#1c87ff)">${mode === 'tutorial' ? 'NHẬN RƯƠNG TÂN THỦ' : 'VỀ SẢNH'}</button>`;
   $('end').classList.remove('hidden');
-  $('again').onclick = startMatch;
+  if ($('again')) $('again').onclick = () => { if (BB.canStart(lastOpts)) startMatch(lastOpts); };
   $('back').onclick = toLobby;
 }
 function toLobby() {
-  resetWorld(); state = 'lobby'; $('end').classList.add('hidden'); $('hud').classList.add('hidden'); $('lobby').classList.remove('hidden'); document.body.classList.remove('play');
-  showPreview();
+  mp.role = 'off'; mp.units = {}; mp.ready = false;
+  resetWorld(); state = 'lobby'; $('end').classList.add('hidden'); $('hud').classList.add('hidden'); document.body.classList.remove('play');
+  showPreview(); BB.goHome();
 }
 
 /* =====================================================================
@@ -1379,13 +1618,13 @@ function buildLobbyUI() {
   });
   const g = $('mgrid'); g.innerHTML = '';
   ROSTER.filter((r) => (lobbyFilter === 'all' || r.kit === lobbyFilter) && (!lobbyQuery || (r.name + ' ' + r.role).toLowerCase().includes(lobbyQuery))).forEach((r) => {
-    const d = document.createElement('div'); d.className = 'mc' + (r.id === selKey ? ' sel' : ''); d.dataset.id = r.id;
-    d.innerHTML = `<div class="em" style="background:${r.color}">${r.icon}</div><b></b><small>${r.role}${r.evolved ? ' ★' : ''}</small>`;
+    const d = document.createElement('div'); d.className = 'mc' + (r.id === selKey ? ' sel' : '') + (BB.cardBadge(r).locked ? ' locked' : ''); d.dataset.id = r.id;
+    d.innerHTML = `<div class="em" style="background:${r.color}">${r.icon}</div><b></b><small>${r.role}${r.evolved ? ' ★' : ''}</small><div class="bdg">${BB.cardBadge(r).html || ''}</div>`;
     d.querySelector('b').textContent = r.name;
     d.onclick = () => {
       selKey = r.id;
       g.querySelectorAll('.mc.sel').forEach((x) => x.classList.remove('sel')); d.classList.add('sel');
-      renderDetail(); showPreview();
+      renderDetail(); showPreview(); BB.onSelect(r.id);
     };
     g.appendChild(d);
   });
@@ -1393,8 +1632,35 @@ function buildLobbyUI() {
 }
 buildLobbyUI(); renderDetail();
 $('search').oninput = (e) => { lobbyQuery = e.target.value.trim().toLowerCase(); buildLobbyUI(); };
-$('play').onclick = startMatch;
-addEventListener('keydown', e => { if (state === 'lobby' && e.code === 'Enter' && e.target.tagName !== 'INPUT') startMatch(); });
+$('play').onclick = () => BB.pickerAction(selKey);
+addEventListener('keydown', e => {
+  if (e.code === 'Escape' && state === 'play' && BB.askLeave) { if (!mpOn()) { state = 'pause'; mouse.down = false; } BB.askLeave(); }
+});
+Object.assign(BB, {
+  getSel: () => selKey, getState: () => state, startMatch,
+  setSel(id) { if (!TANKS[id]) return; selKey = id; lobbyFilter = 'all'; lobbyQuery = ''; $('search').value = ''; buildLobbyUI(); renderDetail(); if (state === 'lobby') showPreview(); },
+  refreshPicker() { buildLobbyUI(); renderDetail(); },
+  showPicker(on) { $('lobby').classList.toggle('hidden', !on); },
+  resume() { if (state === 'pause') state = 'play'; },
+  leave() {
+    if (state === 'pause' || (mpOn() && state === 'play')) {
+      try { BB.onForfeit(lastOpts || {}); if (mpOn()) BB.netLeave(); } catch (e) { console.warn(e); }
+      state = 'lobby'; toLobby();
+    }
+  },
+  showcase(id) { if (state === 'lobby' && TANKS[id]) { selKey = id; showPreview(); } },
+  /* ---- chơi mạng ---- */
+  netIn(from, d) { const u = mp.units[from]; if (u) { u.netIn = d; u.netT = performance.now(); } },
+  netSnap(d) { mpApply(d); },
+  netGo() { if (state === 'wait') { state = 'play'; banner('Chiến!'); } else mp.goEarly = true; },
+  netDrop(name) { const u = mp.units[name]; if (u && mp.role === 'host') { u.remote = false; u.tag.querySelector('b').textContent = name + ' (bot)'; feed(`<b>${name}</b> đã thoát, bot tiếp quản`); } },
+  netEnd(out, abort, msg) { if (abort) { BB.netNotice(msg || 'Trận đấu đã kết thúc.'); toLobby(); } else endMatch(out); }
+});
+import('./hub.js').then((m) => m.initHub(BB)).catch((e) => {
+  /* hub lỗi thì vẫn chơi được: hiện bảng chọn quái kèm nút vào trận */
+  console.error('[hub]', e); BB.showPicker(true); $('pickBack').classList.add('hidden'); $('play').textContent = 'CHIẾN NGAY';
+  setModelMsg('bad', 'Không nạp được màn hình ngoài trận (' + ((e && e.message) || e) + '). Đang chạy chế độ chơi nhanh.');
+});
 
 /* =====================================================================
    Main loop
@@ -1418,17 +1684,20 @@ function frame(now) {
       else { preview.turret.rotation.y = -a * 2; preview.chassis.rotation.y = -T * .5; }
       preview.group.position.y = .12 + Math.sin(T * 2) * .03;
     }
+  } else if (state === 'play' && mp.role === 'guest') {
+    mpGuestStep(dt);
   } else if (state === 'play') {
     timeLeft -= dt;
     for (let i = later.length - 1; i >= 0; i--) { later[i].t -= dt; if (later[i].t <= 0) { const f = later[i].fn; later.splice(i, 1); f(); } }
     for (const u of units) updateUnit(u, dt);
     separate(); updateBullets(dt); updateZones(dt); updateLobs(dt); updatePickups(dt);
     pressed.clear();
-    if (timeLeft <= 0 || score[0] >= KILL_GOAL || score[1] >= KILL_GOAL) endMatch();
+    if (rule) { if (rule.tick) rule.tick(dt); const o = rule.done(); if (o) endMatch(o); }
+    if (mp.role === 'host' && state === 'play') mpHostStep(dt);
   } else { updateLobs(dt); }
   updateFx(dt); updateParticles(dt); updateCamera(dt);
   if (state !== 'lobby') { updateVisuals(dt); updateHUD(); }
-  renderer.render(scene, camera);
+  if (!(BB.idle && state === 'lobby')) renderer.render(scene, camera);
 }
 showPreview();
 requestAnimationFrame(frame);
